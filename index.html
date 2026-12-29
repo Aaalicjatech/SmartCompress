@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="pl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:">
+<title>SmartCompress • Kompresja zdjęć</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#122e2b;background:#f4f7f5;font:16px/1.5 system-ui,sans-serif}
+main{width:min(92%,750px);margin:24px auto}header,section,article{display:flex;align-items:center;gap:12px}header{font-weight:750;font-size:20px;letter-spacing:-.7px}svg{background:#124b40;border-radius:12px;padding:8px}h1{font-size:clamp(32px,6vw,52px);letter-spacing:-.05em;line-height:1.08;margin:40px 0 12px}p,small{color:#516a66;margin:0 0 22px}form,article{background:white;border:1px solid #dce5df;border-radius:22px;padding:clamp(16px,4vw,30px)}
+button,a,select{font:inherit;border:0;border-radius:12px;padding:12px;cursor:pointer;font-weight:650}button,a{background:#104c41;color:white;text-decoration:none}button:disabled{opacity:.55;cursor:default}
+#pick{width:100%;padding:28px 8px;background:#e8f8ec;border:2px dashed #88bd99;color:#134c3c;font-size:19px;border-radius:16px}
+#pick small{font-size:13px;font-weight:450;display:block;margin:6px 0 0}
+section{margin:22px 0;flex-wrap:wrap}label{display:block;font-weight:600;font-size:14px;flex:1 1 140px}select{width:100%;display:block;background:#f4f7f5;color:inherit;margin-top:6px;font-size:16px}
+input{width:100%;accent-color:#14785a}output{float:right}#run{margin-top:20px;width:100%;font-size:17px}article{padding:14px;margin:10px 0;border-radius:14px;font-size:14px}article div{flex:1;min-width:0;overflow-wrap:anywhere}img{width:52px;height:52px;object-fit:cover;border-radius:9px}a{background:#ddf6e5;color:#134c3c}#status{margin:16px 0}footer{text-align:center;color:#56746b;font-size:13px;margin:22px}
+</style>
+<main>
+<header><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#bdffad" stroke-width="2.4" stroke-linecap="round"><path d="M3 3l6 6M3 9h6V3M21 21l-6-6m0 6v-6h6M3 21l6-6H3m6 0v6M21 3l-6 6V3m0 6h6"/></svg>SmartCompress</header>
+<h1>Zmniejsz rozmiar zdjęć</h1>
+<p>Wybierz kilka zdjęć naraz. Wszystko odbywa się na Twoim urządzeniu.</p>
+<form>
+<input hidden id="files" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+<button id="pick" type="button">＋ Wybierz zdjęcia<small>JPG, PNG lub WebP</small></button>
+<section>
+<label>Format wyjściowy<select id="format"><option value="jpeg">JPG</option><option value="png">PNG</option><option value="webp">WebP</option></select></label>
+<label>Dłuższy bok<select id="size"><option value="2000">Do 2000 px</option><option value="1600">Do 1600 px</option><option value="1080">Do 1080 px</option><option value="800">Do 800 px</option><option value="0">Bez zmian</option></select></label>
+</section>
+<label id="quality">Jakość <output id="percent">82%</output><input type="range" min="10" max="100" value="82" id="slider"></label>
+<button id="run" disabled>Przetwórz zdjęcia</button>
+</form>
+<p role="status" id="status"></p><div id="results"></div>
+<footer>Bez wysyłania zdjęć na serwer · Bez konta</footer>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+const files=el('files'),pick=el('pick'),run=el('run'),format=el('format'),size=el('size'),slider=el('slider'),statusLine=el('status'),results=el('results');
+const urls=[];
+function clearResults(){
+  while(urls.length) URL.revokeObjectURL(urls.pop());
+  results.replaceChildren();
+}
+pick.onclick=()=>files.click();
+files.onchange=()=>{
+  clearResults();
+  run.disabled=!files.files.length;
+  statusLine.textContent='Wybrane pliki: '+files.files.length;
+};
+slider.oninput=()=>el('percent').value=slider.value+'%';
+format.onchange=()=>el('quality').style.display=format.value==='png'?'none':'block';
+const bytes=n=>n>=1e6?(n/1e6).toFixed(2)+' MB':Math.ceil(n/1000)+' KB';
+async function convert(file,row,index){
+  const source=URL.createObjectURL(file),img=new Image(),canvas=document.createElement('canvas');
+  try{
+    img.src=source;
+    await img.decode();
+    const scale=Math.min(1,(Number(size.value)||Infinity)/Math.max(img.naturalWidth,img.naturalHeight));
+    const w=canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+    const h=canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+    const ctx=canvas.getContext('2d'),mime='image/'+format.value;
+    if(format.value==='jpeg'){ctx.fillStyle='white';ctx.fillRect(0,0,w,h)}
+    ctx.imageSmoothingQuality='high';
+    ctx.drawImage(img,0,0,w,h);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,mime,slider.value/100));
+    if(!blob||blob.type!==mime) throw Error();
+    const link=document.createElement('a'),thumb=new Image(),info=document.createElement('div');
+    link.href=thumb.src=URL.createObjectURL(blob);
+    urls.push(link.href);
+    thumb.alt='';
+    link.download=index+'-'+file.name.replace(/\.[^.]+$/,'')+'.'+(format.value==='jpeg'?'jpg':format.value);
+    link.textContent='Pobierz';
+    info.textContent=file.name;
+    info.append(document.createElement('br'),w+' × '+h+' · '+bytes(file.size)+' → '+bytes(blob.size));
+    row.append(thumb,info,link);
+  }finally{URL.revokeObjectURL(source);canvas.width=canvas.height=0;img.removeAttribute('src')}
+}
+document.querySelector('form').onsubmit=async event=>{
+  event.preventDefault();
+  clearResults();
+  const batch=Array.from(files.files),controls=[pick,run,slider,size,format];
+  controls.forEach(c=>c.disabled=true);
+  let ok=0;
+  for(const [i,file] of batch.entries()){
+    statusLine.textContent='Przetwarzanie '+(i+1)+' z '+batch.length;
+    const row=document.createElement('article');
+    try{await convert(file,row,i+1);ok++}
+    catch{row.textContent=file.name+' — nie udało się przetworzyć. Spróbuj mniejszego rozmiaru lub formatu JPG.'}
+    results.append(row);
+  }
+  statusLine.textContent='Gotowe: '+ok+' z '+batch.length+'. Pobierz wyniki przed kolejną serią.';
+  controls.forEach(c=>c.disabled=false);
+};
+</script>
+</html>
